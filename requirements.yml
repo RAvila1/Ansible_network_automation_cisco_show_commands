@@ -1,0 +1,4 @@
+---
+# Ansible 2.9 workflow in this repo uses built-in network modules (ios_command/nxos_command),
+# so no Galaxy collections are required.
+collections: []

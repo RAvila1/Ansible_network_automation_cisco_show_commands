@@ -1,0 +1,5 @@
+---
+# Host-specific variables for n9k1 (optional)
+# Example:
+# ansible_port: 22
+device_role: nexus_lab

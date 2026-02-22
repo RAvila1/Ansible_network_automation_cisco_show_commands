@@ -1,0 +1,6 @@
+---
+# Copy to group_vars/all/vault.yml, set real values, then encrypt with ansible-vault.
+vault_username: "REPLACE_WITH_USERNAME"
+vault_password: "REPLACE_WITH_PASSWORD"
+# Optional for devices that require 'enable' authentication:
+vault_enable_password: "REPLACE_IF_NEEDED"

@@ -1,0 +1,179 @@
+---
+# YAML document start marker.
+- name: Run show commands on all Cisco devices
+  # Target every host from inventory; task-level `when` decides IOS vs NX-OS module.
+  hosts: all
+
+  # Skip standard host fact gathering for network devices.
+  gather_facts: false
+
+  # Load encrypted credentials shared by all hosts.
+  vars_files:
+    # Shared vault file containing login credentials.
+    - ../group_vars/all/vault.yml
+
+  # Shared auth variables consumed by network connection plugin.
+  vars:
+    # Login username read from encrypted vault variable.
+    ansible_user: "{{ vault_username }}"
+
+    # Login password read from encrypted vault variable.
+    ansible_password: "{{ vault_password }}"
+
+    # Enable password with fallback to login password if not separately defined.
+    ansible_become_password: "{{ vault_enable_password | default(vault_password) }}"
+
+    # Timestamp used in artifact filenames so each run creates unique logs.
+    # `lookup('pipe', ...)` executes a local shell command on the control node.
+    run_timestamp: "{{ lookup('pipe', 'date +%Y%m%d_%H%M%S') }}"
+
+  # Task sequence for mixed IOS-XE and NX-OS groups.
+  tasks:
+    - name: Ensure local artifacts directory exists
+      # Create `artifacts/` on the Ansible control node (not on network devices).
+      file:
+        # `playbook_dir` is a built-in variable: directory of current playbook file.
+        path: "{{ playbook_dir }}/../artifacts"
+        # `directory` creates the folder if missing (idempotent if already present).
+        state: directory
+        # Linux permissions for the directory on control node.
+        mode: "0755"
+      # Run this task on control node (localhost), not on network devices.
+      delegate_to: localhost
+      # Run only once for whole play (not once per host).
+      run_once: true
+
+    - name: Show host_vars example value (device_role)
+      # Demonstrates host-specific variables loaded from `host_vars/<hostname>.yml`.
+      # For example:
+      # - host_vars/csr1k.yml -> device_role: iosxe_lab
+      # - host_vars/n9k1.yml  -> device_role: nexus_lab
+      # If `device_role` is not set for a host, `default('not_set')` prevents errors.
+      debug:
+        # `inventory_hostname` is the host key from inventory (e.g. csr1k, n9k1).
+        # `default('not_set')` prevents errors if variable is missing on a host.
+        msg: "Host {{ inventory_hostname }} has device_role={{ device_role | default('not_set') }}"
+
+    - name: Run IOS-XE show commands
+      # Built-in IOS show-command module in Ansible 2.9.
+      ios_command:
+        # Commands specific to IOS-XE syntax/outputs.
+        commands:
+          - show version
+          - show ip interface brief
+
+      # Execute only when host variable `ansible_network_os` matches IOS value.
+      # This variable is typically set in `group_vars/iosxe.yml`.
+      when: ansible_network_os == 'ios'
+
+      # Store per-host IOS output in `ios_result`.
+      register: ios_result
+
+    - name: Run NX-OS show commands
+      # Built-in NX-OS show-command module in Ansible 2.9.
+      nxos_command:
+        # Commands specific to NX-OS syntax/outputs.
+        commands:
+          - show version
+          - show interface brief
+
+      # Execute only when host variable `ansible_network_os` matches NX-OS value.
+      # This variable is typically set in `group_vars/nexus.yml`.
+      when: ansible_network_os == 'nxos'
+
+      # Store per-host NX-OS output in `nxos_result`.
+      register: nxos_result
+
+    - name: Print IOS-XE output
+      # Show IOS result only for hosts where IOS task actually ran.
+      debug:
+        # Display line-by-line command output from registered IOS result.
+        var: ios_result.stdout_lines
+
+      # Defensive checks prevent undefined variable errors on NX-OS hosts.
+      when:
+        - ios_result is defined
+        - ios_result.stdout_lines is defined
+
+    - name: Save IOS-XE output to local artifact file
+      # Write per-host IOS output to file on the control node.
+      copy:
+        # Per-host filename includes host name, platform label, and run timestamp.
+        dest: "{{ playbook_dir }}/../artifacts/{{ inventory_hostname }}_ios_{{ run_timestamp }}.log"
+        # Restrict read/write to file owner because output may include sensitive info.
+        mode: "0600"
+        # `content: |` starts a multi-line text block.
+        # Everything indented under it becomes the text written into the .log file.
+        #
+        # Jinja basics used below:
+        # - `{{ variable }}` prints a variable value into the text.
+        # - `| default('value')` uses a fallback if that variable is missing.
+        # - `{% for item in list %} ... {% endfor %}` loops through a list.
+        #
+        # Beginner Q: "What is `ios_result.stdout`?"
+        # Answer: it is a list of raw command outputs returned by `ios_command`,
+        # where each list item corresponds to one command in the same order.
+        content: |
+          Host: {{ inventory_hostname }}
+          Device Role: {{ device_role | default('not_set') }}
+          Network OS: {{ ansible_network_os | default('unknown') }}
+          Collected: {{ run_timestamp }}
+
+          {# Loop through each command's output and print it into this file. #}
+          {% for command_output in ios_result.stdout %}
+          {{ command_output }}
+
+          {# End of loop block. #}
+          {% endfor %}
+      # Write file on control node so logs are centralized in one place.
+      delegate_to: localhost
+      when:
+        - ios_result is defined
+        - ios_result.stdout is defined
+
+    - name: Print NX-OS output
+      # Show NX-OS result only for hosts where NX-OS task actually ran.
+      debug:
+        # Display line-by-line command output from registered NX-OS result.
+        var: nxos_result.stdout_lines
+
+      # Defensive checks prevent undefined variable errors on IOS-XE hosts.
+      when:
+        - nxos_result is defined
+        - nxos_result.stdout_lines is defined
+
+    - name: Save NX-OS output to local artifact file
+      # Write per-host NX-OS output to file on the control node.
+      copy:
+        # Per-host filename includes host name, platform label, and run timestamp.
+        dest: "{{ playbook_dir }}/../artifacts/{{ inventory_hostname }}_nxos_{{ run_timestamp }}.log"
+        # Restrict read/write to file owner because output may include sensitive info.
+        mode: "0600"
+        # `content: |` starts a multi-line text block.
+        # Everything indented under it becomes the text written into the .log file.
+        #
+        # Jinja basics used below:
+        # - `{{ variable }}` prints a variable value into the text.
+        # - `| default('value')` uses a fallback if that variable is missing.
+        # - `{% for item in list %} ... {% endfor %}` loops through a list.
+        #
+        # Beginner Q: "What is `nxos_result.stdout`?"
+        # Answer: it is a list of raw command outputs returned by `nxos_command`,
+        # where each list item corresponds to one command in the same order.
+        content: |
+          Host: {{ inventory_hostname }}
+          Device Role: {{ device_role | default('not_set') }}
+          Network OS: {{ ansible_network_os | default('unknown') }}
+          Collected: {{ run_timestamp }}
+
+          {# Loop through each command's output and print it into this file. #}
+          {% for command_output in nxos_result.stdout %}
+          {{ command_output }}
+
+          {# End of loop block. #}
+          {% endfor %}
+      # Write file on control node so logs are centralized in one place.
+      delegate_to: localhost
+      when:
+        - nxos_result is defined
+        - nxos_result.stdout is defined

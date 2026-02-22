@@ -1,0 +1,13 @@
+# Python / Ansible
+__pycache__/
+*.retry
+.venv/
+venv/
+
+# Sensitive files (do not commit)
+group_vars/all/vault.yml
+.vault_pass.txt
+*.pem
+
+# Output logs
+artifacts/

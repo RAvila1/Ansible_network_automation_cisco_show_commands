@@ -1,0 +1,52 @@
+---
+# YAML document start marker. Good practice for Ansible YAML files.
+- name: Run show commands on Cisco Nexus (NX-OS)
+  # Run this play only for hosts in inventory group `nexus`.
+  hosts: nexus
+
+  # Disable standard fact gathering for network automation playbooks.
+  gather_facts: false
+
+  # Read encrypted credentials from the shared vault file.
+  vars_files:
+    # `vars_files` imports variables before tasks run.
+    # This file is expected to be encrypted with Ansible Vault.
+    - ../group_vars/all/vault.yml
+
+  # Connection/authentication variables used by `network_cli`.
+  vars:
+    # Maps Ansible login user to vault variable.
+    ansible_user: "{{ vault_username }}"
+
+    # Maps Ansible login password to vault variable.
+    ansible_password: "{{ vault_password }}"
+
+    # Password for privilege escalation (enable mode), with fallback behavior.
+    ansible_become_password: "{{ vault_enable_password | default(vault_password) }}"
+
+  # Task list executed for each Nexus device.
+  tasks:
+    - name: Collect NX-OS show output
+      # Ansible 2.9 built-in NX-OS module for running show commands.
+      nxos_command:
+        # Commands run sequentially on the remote NX-OS device.
+        commands:
+          # Device software/hardware details.
+          - show version
+          # Interface state summary on NX-OS.
+          - show interface brief
+          # Hardware inventory / PID / serial info.
+          - show inventory
+
+      # Keep returned data for use in next task.
+      register: nxos_show
+      # `register` stores module return data in memory for this host.
+      # Useful fields include:
+      # - nxos_show.stdout (raw per-command output strings)
+      # - nxos_show.stdout_lines (line-split output)
+
+    - name: Display NX-OS output
+      # Print collected output in readable line format.
+      debug:
+        # Reference registered variable field containing command output lines.
+        var: nxos_show.stdout_lines

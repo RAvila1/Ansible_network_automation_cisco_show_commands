@@ -1,0 +1,20 @@
+---
+# Optional legacy SSH compatibility variables.
+# Copy to group_vars/all/ssh_legacy.yml only if older devices fail SSH negotiation.
+# WARNING: Enabling weak ciphers/KEX lowers security.
+
+# In Ansible 2.9 with `network_cli`, Paramiko is used under the hood.
+# Paramiko does not expose per-host cipher/KEX controls in this workflow.
+# `ansible_ssh_common_args` is mainly useful for ProxyCommand here.
+
+# Example (only useful when SSH plugin options are honored in your environment):
+# ansible_ssh_common_args: >-
+#   -o KexAlgorithms=+diffie-hellman-group14-sha1
+#   -o HostKeyAlgorithms=+ssh-rsa
+#   -o PubkeyAcceptedAlgorithms=+ssh-rsa
+#   -o Ciphers=+aes128-cbc,3des-cbc
+
+# Optional reliability knobs often useful on older devices:
+ansible_network_cli_retries: 5
+ansible_connect_timeout: 60
+ansible_command_timeout: 90

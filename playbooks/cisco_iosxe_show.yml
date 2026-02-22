@@ -1,0 +1,59 @@
+---
+# YAML document start marker. Good practice for Ansible YAML files.
+- name: Run show commands on Cisco IOS-XE
+  # `hosts` selects the inventory group this play runs against.
+  # This matches the `iosxe` group in `inventory/inventory.yml` or `inventory/inventory.ini`.
+  hosts: iosxe
+
+  # Skip Linux fact gathering because network devices use network modules, not OS facts.
+  gather_facts: false
+
+  # Load sensitive variables from encrypted Ansible Vault file.
+  # Path is relative to this playbook file.
+  vars_files:
+    # `vars_files` imports variables before tasks run.
+    # This file is expected to be encrypted with Ansible Vault.
+    - ../group_vars/all/vault.yml
+
+  # Play-level variables used by Ansible network connection plugins.
+  vars:
+    # SSH username used to log in to each IOS-XE device.
+    # Value comes from `vault_username` defined in `group_vars/all/vault.yml`.
+    ansible_user: "{{ vault_username }}"
+
+    # SSH login password used by the same connection.
+    # Value comes from `vault_password` in the vault file.
+    ansible_password: "{{ vault_password }}"
+
+    # Enable-mode password for privilege escalation on network devices.
+    # `default(vault_password)` means:
+    # - use `vault_enable_password` if it exists,
+    # - otherwise fall back to `vault_password`.
+    ansible_become_password: "{{ vault_enable_password | default(vault_password) }}"
+
+  # Ordered list of actions to execute for each host in `iosxe`.
+  tasks:
+    - name: Collect IOS-XE show output
+      # Ansible 2.9 built-in IOS module to run read-only show commands.
+      ios_command:
+        # `commands` is a list of CLI commands sent in order.
+        commands:
+          # Device software/hardware details.
+          - show version
+          # Quick L3/L2 interface status summary.
+          - show ip interface brief
+          # Hardware inventory / PID / serial info.
+          - show inventory
+
+      # Save module output into variable `iosxe_show` for later tasks.
+      register: iosxe_show
+      # `register` stores module return data in memory for this host.
+      # Useful fields include:
+      # - iosxe_show.stdout (raw per-command output strings)
+      # - iosxe_show.stdout_lines (line-split output)
+
+    - name: Display IOS-XE output
+      # Print structured output to terminal for learning/verification.
+      debug:
+        # `stdout_lines` is a parsed list of lines per command from registered output.
+        var: iosxe_show.stdout_lines
